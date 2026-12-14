@@ -52,7 +52,7 @@ sh -c "$(curl -fsSL https://raw.githubusercontent.com/wangqing911022/luci-theme-
 curl -fsSL https://raw.githubusercontent.com/wangqing911022/luci-theme-maofan/main/install.sh | sh -s -- --no-enable
 
 # 安装指定版本
-curl -fsSL https://raw.githubusercontent.com/wangqing911022/luci-theme-maofan/main/install.sh | sh -s -- --version 1.3.0
+curl -fsSL https://raw.githubusercontent.com/wangqing911022/luci-theme-maofan/main/install.sh | sh -s -- --version 1.3.1
 
 # 指定自定义 GitHub 镜像前缀
 MIRROR="https://ghfast.top/" sh -c "$(curl -fsSL https://ghfast.top/https://raw.githubusercontent.com/wangqing911022/luci-theme-maofan/main/install.sh)"
@@ -128,7 +128,8 @@ python3 tests/check_packages.py
   - **旁路由自动适配**：设备没有 WAN 连接（单臂/旁路由）时自动回退到 `lan` 上联，实时速率、连接数、上网信息、网关延迟与 NAT 检测全部按 LAN 口展示，不再误报「WAN 未连接」。
   - **客户端与终端详情抽屉**：精准区分 **在线 / 离线** 客户端（支持 3 秒级单设备实时速率、排序下拉防抖与 Wi-Fi 频段筛选；有 `nlbwmon` 用 `nlbwmon`，无 `nlbwmon` 自动切换内核 `conntrack` 零依赖统计）；点击任意设备打开右侧抽屉，查看实时速率与近 7 天柱状图、Wi-Fi 4/5/6/7 协商速率与信号评分、自定义设备名/图标/接入方式，并支持**抽屉内原地分配/解绑静态 IP**（已安装 [luci-app-device-gateway](https://github.com/huladabang/luci-app-device-gateway) 时自动联动网关预设与自定义 DNS，未安装时自动读写原生 `dhcp`）。
   - **路由器硬件与物理接口**：CPU / 内存 / 存储 / CPU+Wi-Fi 双温度渐变健康条（兼容 ARM / Intel / AMD `k10temp`）、流量加速（兼容软件/硬件流卸载、MediaTek HNAT、SFE、TurboACC）/ 拥塞控制 / FullCone 状态格、无线网络概览与底部全宽 RJ45 / SFP+ / USB 物理接口面板（支持 DSA、swconfig、`br-lan` 自定义改口与多网口软路由）。
-  - **配置备份恢复 & Web 在线升级**：设置弹窗支持**一键导出/恢复 JSON 备份**（含主题设置与自定义设备记录）；浏览器端每 24 小时静默检查新版本（默认读取 `https://mao.fan/openwrt/theme/latest.json`，也兼容 GitHub Releases API），支持**一键在线升级**（强制校验 `SHA256SUMS.txt`、实时进度日志、兼容 `opkg` / `apk`），同时保留 SSH 一键命令兜底。
+  - **PON 光模块状态**：自动识别 `ponctl` / `ethtool -m` / `hwmon`，在路由器状态卡片中显示 PON 状态、模块温度、收光与发光功率（收光偏弱/过低自动变色），无 PON 时整行隐藏；支持 `pon_command` / `pon_sfp_iface` / `pon_device` 指定数据源。
+  - **配置备份恢复 & Web 在线升级**：设置弹窗支持**一键导出/恢复 JSON 备份**（含主题设置与自定义设备记录）；浏览器端每 24 小时静默检查新版本（默认读取 `https://raw.githubusercontent.com/wangqing911022/luci-theme-maofan/main/latest.json`，也兼容 GitHub Releases API），支持**一键在线升级**（强制校验 `SHA256SUMS.txt`、实时进度日志、兼容 `opkg` / `apk`），同时保留 SSH 一键命令兜底。
 
 - **低开销后台采集（`maofan-data`）**
   - 纯 `ucode` 编写的 `procd` 守护进程 `maofan-collector`，实时曲线与壁纸缓存全驻留 `/tmp` 内存盘，每日统计按低频（6 小时 / 跨天 / 退出）原子落盘，保护路由器 Flash 寿命。
@@ -153,7 +154,10 @@ config main 'main'
 	option wallpaper_mode 'bing'                                # 登录页壁纸：bing / local / gradient / custom
 	option wallpaper_url ''                                     # wallpaper_mode='custom' 时的图片 API 地址
 	option update_check '1'                                     # 浏览器端 24h 更新检查（设为 0 关闭）
-	option update_url 'https://mao.fan/openwrt/theme/latest.json'
+	option update_url 'https://raw.githubusercontent.com/wangqing911022/luci-theme-maofan/main/latest.json'
+	option pon '1'                                              # PON 光模块状态（自动识别 ponctl/ethtool/hwmon；设为 0 关闭）
+	# option pon_command ''                                     # 自定义采集命令，输出 key=value（temp/rx/tx/state/mode/serial/onu_id/device）
+	# option pon_sfp_iface ''                                   # 无 ponctl 时，用 ethtool -m 读取该 SFP 网口的光功率
 ```
 
 - **本地自定义登录页壁纸**：直接将 `.jpg` / `.jpeg` / `.png` / `.webp` 图片放入路由器 `/www/luci-static/maofan/background/`，登录页会自动优先随机轮播。
