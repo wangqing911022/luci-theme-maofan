@@ -5,6 +5,7 @@ import { cursor } from 'uci';
 import { discover_wans, strip_vlan } from './wan.uc';
 import { query_wireless } from './wifi.uc';
 import { canon_ip } from './iputil.uc';
+import { collect_pon } from './pon.uc';
 
 const HISTORY_PATH = '/tmp/maofan-history.json';
 const bus = connect();
@@ -1278,6 +1279,8 @@ function clean_board_model(b) {
 	return length(host) ? host : (length(raw) ? raw : 'OpenWrt');
 }
 
+let pon_info = collect_pon(cfg);
+
 let response = {
 	time: now,
 	uptime: info.uptime,
@@ -1320,6 +1323,7 @@ let response = {
 		wifi_details: wifi_temps
 	},
 	features,
+	pon: pon_info,
 	connections: {
 		count: num('/proc/sys/net/netfilter/nf_conntrack_count'),
 		max: num('/proc/sys/net/netfilter/nf_conntrack_max')
