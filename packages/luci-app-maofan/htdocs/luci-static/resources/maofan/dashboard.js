@@ -2324,6 +2324,9 @@ function mount(root, api) {
 			tempGrid
 		]);
 
+		var ponWrap = el('div', 'mf-hw-row mf-hw-pon');
+		ponWrap.style.display = 'none';
+
 		var featuresWrap = el('div', 'mf-features-row');
 
 		add(hwCard, [
@@ -2332,6 +2335,7 @@ function mount(root, api) {
 			hwMemRow,
 			hwStorageRow,
 			hwTempBlock,
+			ponWrap,
 			featuresWrap
 		]);
 
@@ -2476,6 +2480,7 @@ function mount(root, api) {
 			storageValEl: storageValEl,
 			storageFill: storageFill,
 			tempGrid: tempGrid,
+			ponWrap: ponWrap,
 			featuresWrap: featuresWrap,
 			wifiCard: wifiCard,
 			wifiListEl: wifiListEl,
@@ -3322,6 +3327,50 @@ function mount(root, api) {
 		ui.hwCard.classList.toggle('is-temp-stack', tempLayout === 'stack');
 		ui.tempGrid.className = 'mf-temp-grid' + (tempLayout === 'stack' ? ' is-stack' : (tempNodes.length <= 1 ? ' is-single' : ''));
 		ui.tempGrid.replaceChildren.apply(ui.tempGrid, tempNodes);
+
+		// PON optical module (only when a module is detected)
+		function ponFmt(v, digits) {
+			return (v == null || !isFinite(v)) ? '—' : Number(v).toFixed(digits);
+		}
+		var pon = s.pon || {};
+		if (!pon.available) {
+			ui.ponWrap.style.display = 'none';
+		} else {
+			function makePonCell(label, value, unit, toneCls) {
+				var val = el('strong', 'mf-pon-v', value);
+				if (unit)
+					val.appendChild(el('small', '', unit));
+				return add(el('div', 'mf-pon-cell' + (toneCls || '')), [
+					el('span', 'mf-pon-k', label),
+					val
+				]);
+			}
+			var rxTone = '';
+			if (pon.rx_dbm != null && isFinite(pon.rx_dbm)) {
+				if (pon.rx_dbm < -30) rxTone = ' tone-danger';
+				else if (pon.rx_dbm < -27) rxTone = ' tone-warn';
+			}
+			var ponState = pon.state_text || (pon.optical_signal === false ? '无光信号' : (pon.state || '—'));
+			ui.ponWrap.replaceChildren(
+				el('span', 'mf-hw-label', 'PON'),
+				add(el('div', 'mf-pon-grid'), [
+					makePonCell('状态', ponState, '', ''),
+					makePonCell('模块温度', ponFmt(pon.temp, 1), '℃', ''),
+					makePonCell('收光', ponFmt(pon.rx_dbm, 2), ' dBm', rxTone),
+					makePonCell('发光', ponFmt(pon.tx_dbm, 2), ' dBm', '')
+				])
+			);
+			var ponMeta = [];
+			if (pon.device) ponMeta.push('设备 ' + pon.device);
+			if (pon.mode) ponMeta.push('模式 ' + String(pon.mode).toUpperCase());
+			if (pon.onu_id != null) ponMeta.push('ONU ID ' + pon.onu_id);
+			if (pon.voltage != null) ponMeta.push('电压 ' + Number(pon.voltage).toFixed(2) + ' V');
+			if (pon.bias != null) ponMeta.push('偏置 ' + Number(pon.bias).toFixed(2) + ' mA');
+			if (pon.serial) ponMeta.push('序列号 ' + pon.serial);
+			if (pon.optical_signal === false) ponMeta.push('无光信号');
+			ui.ponWrap.title = ponMeta.join(' · ');
+			ui.ponWrap.style.display = '';
+		}
 
 		// 3-column Acceleration, Congestion Control & FullCone status tiles (hw=green, sw/sfe=yellow, off=dashed gray)
 		var feat = s.features || {};
