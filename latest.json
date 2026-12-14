@@ -1,0 +1,11 @@
+{
+  "version": "1.3.1",
+  "date": "2026-12-14",
+  "notes": [
+    "新增 PON 光模块状态：在路由器状态卡片中显示 PON 状态、模块温度、收光与发光功率（无 PON 时自动隐藏）",
+    "PON 数据源支持 airoha-ponctl、ethtool -m SFP DDM、hwmon，并支持 pon_command 自定义采集",
+    "版本源切换为本仓库 latest.json，一键安装与 Web 在线升级均指向本仓库 Releases"
+  ],
+  "release_url": "https://github.com/wangqing911022/luci-theme-maofan/releases/tag/v1.3.1",
+  "install_cmd": "sh -c \"$(curl -fsSL https://ghfast.top/https://raw.githubusercontent.com/wangqing911022/luci-theme-maofan/main/install.sh || wget -qO- https://ghfast.top/https://raw.githubusercontent.com/wangqing911022/luci-theme-maofan/main/install.sh)\""
+}
