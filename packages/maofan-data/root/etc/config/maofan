@@ -14,3 +14,9 @@ config main 'main'
 	option wallpaper_url ''
 	option update_check '1'
 	option update_url 'https://mao.fan/openwrt/theme/latest.json'
+	# PON 光模块状态（自动识别 ponctl / ethtool / hwmon；设为 0 可关闭）
+	option pon '1'
+	# 非 ponctl 设备可指定自定义命令，输出 key=value（temp/rx/tx/state/mode/serial/onu_id/device）
+	# option pon_command ''
+	# 无 ponctl 时，可用 ethtool -m 读取该 SFP 网口的光功率
+	# option pon_sfp_iface ''
