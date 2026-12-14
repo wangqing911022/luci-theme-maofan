@@ -6,9 +6,9 @@
 set -eu
 
 REPO="wangqing911022/luci-theme-maofan"
-DEFAULT_VER="1.3.0"
+DEFAULT_VER="1.3.1"
 DEFAULT_REL="r1"
-META_URL="https://mao.fan/openwrt/theme/latest.json"
+META_URL="https://raw.githubusercontent.com/wangqing911022/luci-theme-maofan/main/latest.json"
 API_URL="https://api.github.com/repos/${REPO}/releases/latest"
 MANIFEST_FILE="/etc/maofan/installed-files.list"
 
