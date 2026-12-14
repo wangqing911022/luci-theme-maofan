@@ -3,7 +3,7 @@
 'require maofan.core as core';
 'require maofan.overlays as overlays';
 
-var VERSION = '1.3.2';
+var VERSION = '1.3.3';
 var SVG_NS = 'http://www.w3.org/2000/svg';
 var DEFAULT_VISIBLE_DEVICES = 6;
 
@@ -3367,6 +3367,7 @@ function mount(root, api) {
 			if (pon.voltage != null) ponMeta.push('电压 ' + Number(pon.voltage).toFixed(2) + ' V');
 			if (pon.bias != null) ponMeta.push('偏置 ' + Number(pon.bias).toFixed(2) + ' mA');
 			if (pon.serial) ponMeta.push('序列号 ' + pon.serial);
+			if (pon.source) ponMeta.push('来源 ' + pon.source);
 			if (pon.optical_signal === false) ponMeta.push('无光信号');
 			ui.ponWrap.title = ponMeta.join(' · ');
 			ui.ponWrap.style.display = '';
