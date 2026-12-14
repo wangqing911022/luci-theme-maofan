@@ -1363,7 +1363,7 @@ let response = {
 	nat_running: fs.access('/tmp/maofan-nat.lock'),
 	update: {
 		enabled: (cfg.get('maofan', 'main', 'update_check') ?? '1') != '0',
-		url: trim(cfg.get('maofan', 'main', 'update_url') ?? '') || 'https://mao.fan/openwrt/theme/latest.json'
+		url: trim(cfg.get('maofan', 'main', 'update_url') ?? '') || 'https://raw.githubusercontent.com/wangqing911022/luci-theme-maofan/main/latest.json'
 	},
 	settings: {
 		wan: trim('' + (cfg.get('maofan', 'main', 'wan') ?? 'auto')) || 'auto',
