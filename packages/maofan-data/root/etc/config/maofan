@@ -13,7 +13,7 @@ config main 'main'
 	option wallpaper_mode 'bing'
 	option wallpaper_url ''
 	option update_check '1'
-	option update_url 'https://mao.fan/openwrt/theme/latest.json'
+	option update_url 'https://raw.githubusercontent.com/wangqing911022/luci-theme-maofan/main/latest.json'
 	# PON 光模块状态（自动识别 ponctl / ethtool / hwmon；设为 0 可关闭）
 	option pon '1'
 	# 非 ponctl 设备可指定自定义命令，输出 key=value（temp/rx/tx/state/mode/serial/onu_id/device）
