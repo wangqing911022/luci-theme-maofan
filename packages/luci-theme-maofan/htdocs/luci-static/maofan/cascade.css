@@ -1338,6 +1338,23 @@ input[type="radio"]::after {
 	box-shadow: 0 2px 8px rgba(217, 48, 54, 0.24);
 }
 
+/* Positive actions: highlight enabled-state toggles (e.g. Startup "Enabled") in soft green */
+.cbi-button-positive {
+	background: var(--mf-ok-bg);
+	background-image: none;
+	color: var(--mf-ok-fg);
+	border: 1px solid rgba(37, 184, 101, 0.28);
+	box-shadow: none;
+}
+
+.cbi-button-positive:hover {
+	background: #16a34a;
+	background-image: none;
+	color: #ffffff;
+	border-color: transparent;
+	box-shadow: 0 2px 8px rgba(37, 184, 101, 0.24);
+}
+
 /* Bottom Page Action Bar (kept at page bottom in clean card strip) */
 .cbi-page-actions {
 	margin: 16px 0 6px;
