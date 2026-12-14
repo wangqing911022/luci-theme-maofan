@@ -1,7 +1,7 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=maofan-stun
-PKG_VERSION:=1.3.0
+PKG_VERSION:=1.3.1
 PKG_RELEASE:=1
 PKG_LICENSE:=Apache-2.0
 
@@ -11,7 +11,7 @@ define Package/maofan-stun
   SECTION:=net
   CATEGORY:=Network
   TITLE:=MaoFan lightweight RFC 5780 STUN NAT probe
-  URL:=https://github.com/huladabang/luci-theme-maofan
+  URL:=https://github.com/wangqing911022/luci-theme-maofan
 endef
 
 define Package/maofan-stun/description
