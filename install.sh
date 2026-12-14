@@ -5,7 +5,7 @@
 
 set -eu
 
-REPO="huladabang/luci-theme-maofan"
+REPO="wangqing911022/luci-theme-maofan"
 DEFAULT_VER="1.3.0"
 DEFAULT_REL="r1"
 META_URL="https://mao.fan/openwrt/theme/latest.json"
