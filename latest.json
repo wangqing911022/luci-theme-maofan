@@ -1,11 +1,11 @@
 {
-  "version": "1.3.3",
+  "version": "1.3.4",
   "date": "2026-12-14",
   "notes": [
-    "PON 解析增强：递归查找嵌套 JSON 字段、兼容温度/收光/发光等字段别名与带单位数值，修复卡片有数据源但读数为空",
-    "主题按钮：启用状态（positive）绿色柔和高亮，未启用（negative）回归灰色，删除类危险按钮仍保持红色",
-    "版本号与版本源同步到 1.3.3"
+    "修复暗色模式下开关（启用/未启用）打开后仍显示灰色的问题：暗色态 checked 规则现在优先于未选中灰底",
+    "启用状态开关统一绿色高亮，未启用保持灰色",
+    "版本号与版本源同步到 1.3.4"
   ],
-  "release_url": "https://github.com/wangqing911022/luci-theme-maofan/releases/tag/v1.3.3",
+  "release_url": "https://github.com/wangqing911022/luci-theme-maofan/releases/tag/v1.3.4",
   "install_cmd": "sh -c \"$(curl -fsSL https://ghfast.top/https://raw.githubusercontent.com/wangqing911022/luci-theme-maofan/main/install.sh || wget -qO- https://ghfast.top/https://raw.githubusercontent.com/wangqing911022/luci-theme-maofan/main/install.sh)\""
 }
