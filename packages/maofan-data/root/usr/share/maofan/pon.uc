@@ -43,9 +43,10 @@ function to_num(v) {
 	if (type(v) == 'int' || type(v) == 'double')
 		return v;
 	let s = trim('' + v);
-	if (!match(s, /^-?[0-9]+(\.[0-9]+)?$/))
+	let m = match(s, /^[+-]?[0-9]+(\.[0-9]+)?/);
+	if (!m)
 		return null;
-	return +s;
+	return +m[0];
 }
 
 function to_str(v) {
@@ -134,6 +135,38 @@ function json_object(raw) {
 	} catch (e) {
 		return null;
 	}
+}
+
+// 在嵌套对象/数组中按 key 名递归查找（不同固件的 ponctl JSON 层级不一致）
+function find_key(obj, name, depth) {
+	if (obj == null || depth > 8)
+		return null;
+	let t = type(obj);
+	if (t == 'object') {
+		for (let k, v in obj) {
+			if (k == name)
+				return v;
+			let r = find_key(v, name, depth + 1);
+			if (r != null)
+				return r;
+		}
+	} else if (t == 'array') {
+		for (let v in obj) {
+			let r = find_key(v, name, depth + 1);
+			if (r != null)
+				return r;
+		}
+	}
+	return null;
+}
+
+function find_first(obj, names) {
+	for (let n in names) {
+		let v = find_key(obj, n, 0);
+		if (v != null)
+			return v;
+	}
+	return null;
 }
 
 function from_command(cmd) {
@@ -233,21 +266,26 @@ function from_ponctl(cfg) {
 	if (type(d) != 'object')
 		return null;
 
-	let temp = to_num(d?.temperature_celsius);
-	let rx = to_num(d?.rx_power_dbm);
-	let tx = to_num(d?.tx_power_dbm);
-	let state = to_str(d?.onu_state) || to_str(d?.mpcp_state);
-	let life = to_str(d?.lifecycle);
-	let mode = to_str(d?.active_mode) || to_str(d?.configured_mode);
-	let serial = to_str(d?.serial_number);
-	let volt = to_num(d?.voltage_volts);
-	let bias = to_num(d?.tx_bias_ma);
-	let onu = to_num(d?.onu_id);
-	let opt = (type(d?.optical_signal) == 'bool')
-		? d.optical_signal
-		: ((type(d?.frontend?.optical_signal) == 'bool') ? d.frontend.optical_signal : null);
+	let temp = to_num(find_first(d, ['temperature_celsius', 'temperature', 'temp']));
+	let rx = to_num(find_first(d, ['rx_power_dbm', 'rx_power', 'rxpower', 'rx_dbm']));
+	let tx = to_num(find_first(d, ['tx_power_dbm', 'tx_power', 'txpower', 'tx_dbm']));
+	let state = to_str(find_first(d, ['onu_state', 'mpcp_state']));
+	let life = to_str(find_first(d, ['lifecycle']));
+	if (!length(state)) {
+		let sv = to_str(find_first(d, ['state', 'status']));
+		if (length(sv) && (match(sv, /^[Oo][1-7]$/) || length(lifecycle_text(sv))))
+			state = sv;
+	}
+	let mode = to_str(find_first(d, ['active_mode', 'configured_mode', 'mode']));
+	let serial = to_str(find_first(d, ['serial_number', 'serial', 'sn']));
+	let volt = to_num(find_first(d, ['voltage_volts', 'voltage']));
+	let bias = to_num(find_first(d, ['tx_bias_ma', 'bias']));
+	let onu = to_num(find_first(d, ['onu_id', 'onuid']));
+	let optv = find_first(d, ['optical_signal', 'optical_signal_present']);
+	let opt = (type(optv) == 'bool') ? optv : null;
 
-	if (d?.error == true || d?.frontend?.error == true) {
+	let errv = find_first(d, ['error']);
+	if (errv == true || errv == 1 || lc(to_str(errv)) == 'true') {
 		temp = null;
 		rx = null;
 		tx = null;
@@ -260,7 +298,7 @@ function from_ponctl(cfg) {
 
 	return {
 		source: 'ponctl',
-		device: dev || to_str(d?.device),
+		device: dev || to_str(find_first(d, ['device', 'dev'])),
 		state,
 		lifecycle: life,
 		mode,
