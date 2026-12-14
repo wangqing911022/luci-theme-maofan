@@ -100,12 +100,40 @@ function lifecycle_text(life) {
 }
 
 function ponctl_path() {
-	if (fs.access('/usr/sbin/ponctl'))
-		return '/usr/sbin/ponctl';
-	if (fs.access('/usr/bin/ponctl'))
-		return '/usr/bin/ponctl';
-	let p = trim(run('command -v ponctl 2>/dev/null'));
-	return length(p) ? p : null;
+	for (let b in ['/usr/sbin/ponctl', '/usr/bin/ponctl',
+			'/usr/sbin/airoha-ponctl', '/usr/bin/airoha-ponctl',
+			'/usr/sbin/xponctl', '/usr/bin/xponctl']) {
+		if (fs.access(b))
+			return b;
+	}
+	for (let name in ['ponctl', 'airoha-ponctl', 'xponctl']) {
+		let p = trim(run('command -v ' + name + ' 2>/dev/null'));
+		if (length(p))
+			return p;
+	}
+	return null;
+}
+
+// 有些固件会在 JSON 前后打印日志，截取第一个 { 到最后一个 } 再解析
+function json_object(raw) {
+	let s = trim(raw);
+	let a = index(s, '{');
+	if (a < 0)
+		return null;
+	let b = -1;
+	for (let i = length(s) - 1; i >= a; i--) {
+		if (substr(s, i, 1) == '}') {
+			b = i;
+			break;
+		}
+	}
+	if (b <= a)
+		return null;
+	try {
+		return json(substr(s, a, b - a + 1));
+	} catch (e) {
+		return null;
+	}
 }
 
 function from_command(cmd) {
@@ -167,24 +195,40 @@ function from_ponctl(cfg) {
 	if (!length(dev)) {
 		let list = run(with_timeout(bin + ' list 2>/dev/null'));
 		for (let line in split(list, '\n')) {
-			if (match(line, /^device=/)) {
-				dev = trim(substr(line, 7));
+			let m = match(trim(line), /^device\s*[=:]\s*(\S+)/);
+			if (m) {
+				dev = m[1];
 				break;
 			}
 		}
+		if (!length(dev)) {
+			for (let line in split(list, '\n')) {
+				let l = trim(line);
+				if (match(l, /^[A-Za-z][A-Za-z0-9_.:-]*$/)) {
+					dev = l;
+					break;
+				}
+			}
+		}
 	}
-	if (!length(dev) || !match(dev, /^[A-Za-z0-9_.:-]+$/))
-		return null;
+	if (length(dev) && !match(dev, /^[A-Za-z0-9_.:-]+$/))
+		dev = '';
 
-	let raw = run(with_timeout(bin + ' --device ' + dev + ' status --json 2>/dev/null'));
-	if (!length(trim(raw)))
-		return null;
+	let cmds = [];
+	if (length(dev)) {
+		push(cmds, bin + ' --device ' + dev + ' status --json');
+		push(cmds, bin + ' -d ' + dev + ' status --json');
+	}
+	push(cmds, bin + ' status --json');
 
 	let d = null;
-	try {
-		d = json(raw);
-	} catch (e) {
-		return null;
+	for (let cmd in cmds) {
+		let raw = run(with_timeout(cmd + ' 2>/dev/null'));
+		if (!length(trim(raw)))
+			continue;
+		d = json_object(raw);
+		if (type(d) == 'object')
+			break;
 	}
 	if (type(d) != 'object')
 		return null;
@@ -216,7 +260,7 @@ function from_ponctl(cfg) {
 
 	return {
 		source: 'ponctl',
-		device: dev,
+		device: dev || to_str(d?.device),
 		state,
 		lifecycle: life,
 		mode,
