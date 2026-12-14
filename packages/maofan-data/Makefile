@@ -1,6 +1,6 @@
 include $(TOPDIR)/rules.mk
 PKG_NAME:=maofan-data
-PKG_VERSION:=1.3.0
+PKG_VERSION:=1.3.1
 PKG_RELEASE:=1
 PKG_LICENSE:=Apache-2.0
 PKGARCH:=all
@@ -34,6 +34,10 @@ define Package/maofan-data/postinst
 [ -n "$$IPKG_INSTROOT" ] && exit 0
 rm -f /tmp/luci-indexcache.*
 /etc/init.d/rpcd reload >/dev/null 2>&1 || true
+if [ "$$(uci -q get maofan.main.update_url)" = "https://mao.fan/openwrt/theme/latest.json" ]; then
+	uci -q set maofan.main.update_url='https://raw.githubusercontent.com/wangqing911022/luci-theme-maofan/main/latest.json'
+	uci -q commit maofan
+fi
 /etc/init.d/maofan-collector enable >/dev/null 2>&1 || true
 /etc/init.d/maofan-collector restart >/dev/null 2>&1 || true
 exit 0
