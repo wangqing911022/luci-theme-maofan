@@ -6,7 +6,7 @@
 set -eu
 
 REPO="wangqing911022/luci-theme-maofan"
-DEFAULT_VER="1.3.1"
+DEFAULT_VER="1.3.2"
 DEFAULT_REL="r1"
 META_URL="https://raw.githubusercontent.com/wangqing911022/luci-theme-maofan/main/latest.json"
 API_URL="https://api.github.com/repos/${REPO}/releases/latest"
