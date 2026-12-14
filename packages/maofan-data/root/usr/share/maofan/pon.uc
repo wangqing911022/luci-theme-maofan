@@ -1,0 +1,398 @@
+'use strict';
+// PON 光模块信息采集（参考 luci-app-systemmon 的 pon.sh 实现）
+//
+// 优先级：
+//   1. UCI 自定义命令 maofan.main.pon_command
+//   2. airoha-ponctl status --json（Airoha PON 固件自带）
+//   3. ethtool -m <maofan.main.pon_sfp_iface>（SFP DDM）
+//   4. /sys/class/hwmon 下名字含 sfp/optic/pon/xpon 的传感器
+//
+// 结果缓存 10 秒，避免每次 snapshot 轮询都调用 ponctl。
+
+import * as fs from 'fs';
+
+const CACHE_PATH = '/tmp/maofan-pon.json';
+const CACHE_TTL = 10;
+
+function run(cmd) {
+	try {
+		let p = fs.popen(cmd, 'r');
+		if (!p)
+			return '';
+		let out = p.read('all') ?? '';
+		p.close();
+		return out;
+	} catch (e) {
+		return '';
+	}
+}
+
+function cfg_str(cfg, key, def) {
+	let v = null;
+	try {
+		v = cfg.get('maofan', 'main', key);
+	} catch (e) {}
+	if (v == null)
+		return def;
+	return '' + v;
+}
+
+function to_num(v) {
+	if (v == null || type(v) == 'bool')
+		return null;
+	if (type(v) == 'int' || type(v) == 'double')
+		return v;
+	let s = trim('' + v);
+	if (!match(s, /^-?[0-9]+(\.[0-9]+)?$/))
+		return null;
+	return +s;
+}
+
+function to_str(v) {
+	if (v == null)
+		return '';
+	let t = type(v);
+	if (t == 'string')
+		return trim(v);
+	if (t == 'int' || t == 'double' || t == 'bool')
+		return '' + v;
+	return '';
+}
+
+function file_num(path) {
+	let raw = fs.readfile(path);
+	if (raw == null)
+		return null;
+	return to_num(trim(raw));
+}
+
+function with_timeout(cmd) {
+	let t = trim(run('command -v timeout 2>/dev/null'));
+	return (length(t) ? t + ' 5 ' : '') + cmd;
+}
+
+function shell_quote(s) {
+	return "'" + replace(s, /'/g, "'\\''") + "'";
+}
+
+function state_text(state) {
+	if (state == 'O1') return '初始化';
+	if (state == 'O2') return '待机';
+	if (state == 'O3') return '测距';
+	if (state == 'O4') return '请求配置';
+	if (state == 'O5') return '工作正常';
+	if (state == 'O6') return '失步';
+	if (state == 'O7') return '紧急停用';
+	return '';
+}
+
+function lifecycle_text(life) {
+	let s = lc(to_str(life));
+	if (s == 'operational' || s == 'ready' || s == 'up' || s == 'online')
+		return '工作正常';
+	if (s == 'wait-optical-signal' || s == 'wait_optical_signal' || s == 'no-signal' || s == 'no_signal')
+		return '等待光信号';
+	if (s == 'stopped' || s == 'stop')
+		return 'PON 已停止';
+	if (s == 'down' || s == 'idle' || s == 'offline' || s == 'disabled')
+		return '链路未建立';
+	return '';
+}
+
+function ponctl_path() {
+	if (fs.access('/usr/sbin/ponctl'))
+		return '/usr/sbin/ponctl';
+	if (fs.access('/usr/bin/ponctl'))
+		return '/usr/bin/ponctl';
+	let p = trim(run('command -v ponctl 2>/dev/null'));
+	return length(p) ? p : null;
+}
+
+function from_command(cmd) {
+	if (!length(cmd))
+		return null;
+	let out = run(with_timeout('sh -c ' + shell_quote(cmd)) + ' 2>/dev/null');
+	if (!length(trim(out)))
+		return null;
+	let res = {
+		source: 'custom',
+		device: '',
+		state: '',
+		lifecycle: '',
+		mode: '',
+		temp: null,
+		rx: null,
+		tx: null,
+		voltage: null,
+		bias: null,
+		onu_id: null,
+		serial: ''
+	};
+	for (let line in split(out, '\n')) {
+		let idx = index(line, '=');
+		if (idx < 0)
+			continue;
+		let k = lc(trim(substr(line, 0, idx)));
+		let v = trim(substr(line, idx + 1));
+		if (k == 'temp' || k == 'temperature')
+			res.temp = to_num(v);
+		else if (k == 'rx' || k == 'rx_dbm' || k == 'rx_power' || k == 'rxpower')
+			res.rx = to_num(v);
+		else if (k == 'tx' || k == 'tx_dbm' || k == 'tx_power' || k == 'txpower')
+			res.tx = to_num(v);
+		else if (k == 'state' || k == 'status')
+			res.state = v;
+		else if (k == 'lifecycle')
+			res.lifecycle = v;
+		else if (k == 'mode')
+			res.mode = v;
+		else if (k == 'serial' || k == 'sn')
+			res.serial = v;
+		else if (k == 'onu_id' || k == 'onuid')
+			res.onu_id = to_num(v);
+		else if (k == 'device')
+			res.device = v;
+	}
+	if (res.temp == null && res.rx == null && res.tx == null && !length(res.state) && !length(res.lifecycle))
+		return null;
+	return res;
+}
+
+function from_ponctl(cfg) {
+	let bin = ponctl_path();
+	if (!bin)
+		return null;
+
+	let dev = trim(cfg_str(cfg, 'pon_device', ''));
+	if (!length(dev)) {
+		let list = run(with_timeout(bin + ' list 2>/dev/null'));
+		for (let line in split(list, '\n')) {
+			if (match(line, /^device=/)) {
+				dev = trim(substr(line, 7));
+				break;
+			}
+		}
+	}
+	if (!length(dev) || !match(dev, /^[A-Za-z0-9_.:-]+$/))
+		return null;
+
+	let raw = run(with_timeout(bin + ' --device ' + dev + ' status --json 2>/dev/null'));
+	if (!length(trim(raw)))
+		return null;
+
+	let d = null;
+	try {
+		d = json(raw);
+	} catch (e) {
+		return null;
+	}
+	if (type(d) != 'object')
+		return null;
+
+	let temp = to_num(d?.temperature_celsius);
+	let rx = to_num(d?.rx_power_dbm);
+	let tx = to_num(d?.tx_power_dbm);
+	let state = to_str(d?.onu_state) || to_str(d?.mpcp_state);
+	let life = to_str(d?.lifecycle);
+	let mode = to_str(d?.active_mode) || to_str(d?.configured_mode);
+	let serial = to_str(d?.serial_number);
+	let volt = to_num(d?.voltage_volts);
+	let bias = to_num(d?.tx_bias_ma);
+	let onu = to_num(d?.onu_id);
+	let opt = (type(d?.optical_signal) == 'bool')
+		? d.optical_signal
+		: ((type(d?.frontend?.optical_signal) == 'bool') ? d.frontend.optical_signal : null);
+
+	if (d?.error == true || d?.frontend?.error == true) {
+		temp = null;
+		rx = null;
+		tx = null;
+	}
+	if (opt == false) {
+		rx = null;
+		tx = null;
+		state = '';
+	}
+
+	return {
+		source: 'ponctl',
+		device: dev,
+		state,
+		lifecycle: life,
+		mode,
+		temp,
+		rx,
+		tx,
+		voltage: volt,
+		bias,
+		onu_id: onu,
+		serial,
+		optical_signal: opt
+	};
+}
+
+function line_dbm(line) {
+	let m = match(line, /(-?[0-9]+(\.[0-9]+)?)\s*dbm/);
+	if (m)
+		return to_num(m[1]);
+	m = match(line, /([0-9]+(\.[0-9]+)?)\s*mw/);
+	if (m) {
+		let mw = to_num(m[1]);
+		if (mw != null && mw > 0)
+			return 10 * log(mw) / log(10);
+	}
+	return null;
+}
+
+function from_ethtool(iface) {
+	if (!length(iface) || !match(iface, /^[A-Za-z0-9_.:-]+$/))
+		return null;
+	if (!length(trim(run('command -v ethtool 2>/dev/null'))))
+		return null;
+
+	let out = run(with_timeout('ethtool -m ' + iface + ' 2>/dev/null'));
+	if (!length(out))
+		return null;
+
+	let temp = null, rx = null, tx = null;
+	for (let line in split(out, '\n')) {
+		let low = lc(line);
+		if (temp == null && index(low, 'temperature') >= 0) {
+			let m = match(low, /(-?[0-9]+(\.[0-9]+)?)\s*degrees c/);
+			if (m)
+				temp = to_num(m[1]);
+		}
+		if (rx == null && index(low, 'receiver signal average optical power') >= 0)
+			rx = line_dbm(low);
+		if (tx == null && index(low, 'laser output power') >= 0)
+			tx = line_dbm(low);
+	}
+	if (temp == null && rx == null && tx == null)
+		return null;
+
+	return {
+		source: 'ethtool',
+		device: iface,
+		state: '',
+		lifecycle: '',
+		mode: '',
+		temp,
+		rx,
+		tx,
+		voltage: null,
+		bias: null,
+		onu_id: null,
+		serial: '',
+		optical_signal: null
+	};
+}
+
+function from_hwmon() {
+	for (let h in fs.glob('/sys/class/hwmon/hwmon*') ?? []) {
+		let name = lc(trim(fs.readfile(h + '/name') ?? ''));
+		if (!match(name, /(sfp|optic|pon|xpon)/))
+			continue;
+
+		let temp = file_num(h + '/temp1_input');
+		if (temp != null)
+			temp = temp / 1000.0;
+		// 内核 sfp 驱动以微瓦上报光功率：dBm = 10 * log10(µW / 1000)
+		let p1 = file_num(h + '/power1_input');
+		let p2 = file_num(h + '/power2_input');
+		let tx = (p1 != null && p1 > 0) ? (10 * log(p1 / 1000.0) / log(10)) : null;
+		let rx = (p2 != null && p2 > 0) ? (10 * log(p2 / 1000.0) / log(10)) : null;
+
+		if (temp != null || rx != null || tx != null) {
+			return {
+				source: 'hwmon',
+				device: name,
+				state: '',
+				lifecycle: '',
+				mode: '',
+				temp,
+				rx,
+				tx,
+				voltage: null,
+				bias: null,
+				onu_id: null,
+				serial: '',
+				optical_signal: null
+			};
+		}
+	}
+	return null;
+}
+
+function cache_read(now) {
+	let raw = fs.readfile(CACHE_PATH);
+	if (!raw)
+		return null;
+	let obj = null;
+	try {
+		obj = json(raw);
+	} catch (e) {
+		return null;
+	}
+	if (type(obj) != 'object')
+		return null;
+	let ts = obj.ts;
+	if (type(ts) != 'int' && type(ts) != 'double')
+		return null;
+	if (now - ts < 0 || now - ts > CACHE_TTL)
+		return null;
+	return (type(obj.data) == 'object') ? obj.data : null;
+}
+
+function cache_write(now, data) {
+	try {
+		fs.writefile(CACHE_PATH, sprintf('%J', { ts: now, data: data }));
+	} catch (e) {}
+}
+
+export function collect_pon(cfg) {
+	let enabled = lc(trim(cfg_str(cfg, 'pon', '1')));
+	if (enabled == '0' || enabled == 'off' || enabled == 'false' || enabled == 'disabled')
+		return { available: false, source: 'none' };
+
+	let now = time();
+	let cached = cache_read(now);
+	if (cached != null)
+		return cached;
+
+	let res = from_command(trim(cfg_str(cfg, 'pon_command', '')));
+	if (res == null)
+		res = from_ponctl(cfg);
+	if (res == null)
+		res = from_ethtool(trim(cfg_str(cfg, 'pon_sfp_iface', '')));
+	if (res == null)
+		res = from_hwmon();
+
+	let out;
+	if (res == null) {
+		out = { available: false, source: 'none' };
+	} else {
+		let text = state_text(to_str(res.state));
+		if (!length(text))
+			text = lifecycle_text(res.lifecycle);
+		out = {
+			available: true,
+			source: res.source,
+			device: res.device ?? '',
+			state: res.state ?? '',
+			state_text: text,
+			lifecycle: res.lifecycle ?? '',
+			mode: res.mode ?? '',
+			temp: res.temp ?? null,
+			rx_dbm: res.rx ?? null,
+			tx_dbm: res.tx ?? null,
+			voltage: res.voltage ?? null,
+			bias: res.bias ?? null,
+			optical_signal: (type(res.optical_signal) == 'bool') ? res.optical_signal : null,
+			onu_id: res.onu_id ?? null,
+			serial: res.serial ?? ''
+		};
+	}
+
+	cache_write(now, out);
+	return out;
+}
