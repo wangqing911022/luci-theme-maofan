@@ -4,8 +4,8 @@
 set -eu
 trap '' HUP
 
-REPO="huladabang/luci-theme-maofan"
-META_URL="https://mao.fan/openwrt/theme/latest.json"
+REPO="wangqing911022/luci-theme-maofan"
+META_URL="https://raw.githubusercontent.com/wangqing911022/luci-theme-maofan/main/latest.json"
 API_URL="https://api.github.com/repos/${REPO}/releases/latest"
 DEFAULT_REL="r1"
 MANIFEST_FILE="/etc/maofan/installed-files.list"
