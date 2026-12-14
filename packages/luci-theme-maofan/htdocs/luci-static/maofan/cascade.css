@@ -1168,6 +1168,11 @@ html[data-darkmode="true"] .cbi-value-field > .cbi-checkbox > input[type="checkb
 	background: #3e4553;
 }
 
+/* Dark-mode checked state must outrank the rule above, otherwise the switch stays gray when ON */
+html[data-darkmode="true"] .cbi-value-field > .cbi-checkbox > input[type="checkbox"]:checked::before {
+	background: #25b865;
+}
+
 .cbi-value-field > .cbi-checkbox > input[type="checkbox"]:checked::before {
 	background: #25b865;
 }
