@@ -3949,6 +3949,69 @@ html[data-darkmode="true"] .mf-cg-tooltip {
 	transition: clip-path 0.35s ease;
 }
 
+/* PON optical module: status / temperature / Rx / Tx (hidden unless a module is detected) */
+.mf-hw-pon {
+	display: grid;
+	grid-template-columns: 38px minmax(0, 1fr);
+	align-items: center;
+	gap: 10px;
+	padding-top: 11px;
+	margin-top: 11px;
+	border-top: 1px dashed var(--mf-border);
+}
+
+.mf-pon-grid {
+	display: grid;
+	grid-template-columns: repeat(4, minmax(0, 1fr));
+	gap: 8px;
+	min-width: 0;
+}
+
+.mf-pon-cell {
+	display: flex;
+	flex-direction: column;
+	gap: 3px;
+	padding: 7px 9px;
+	border-radius: 10px;
+	border: 1px solid var(--mf-border);
+	background: var(--mf-card-subtle);
+	min-width: 0;
+}
+
+.mf-pon-k {
+	font-size: 11px;
+	font-weight: 500;
+	color: var(--mf-muted);
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.mf-pon-v {
+	font-size: 13px;
+	font-weight: 700;
+	color: var(--mf-ink);
+	font-variant-numeric: tabular-nums;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.mf-pon-v small {
+	font-size: 10.5px;
+	font-weight: 500;
+	color: var(--mf-muted);
+	margin-left: 1px;
+}
+
+.mf-pon-cell.tone-warn .mf-pon-v {
+	color: var(--mf-warn-fg);
+}
+
+.mf-pon-cell.tone-danger .mf-pon-v {
+	color: var(--mf-danger-fg);
+}
+
 /* 3-column Acceleration / Congestion / FullCone status tiles */
 .mf-features-row {
 	display: grid;
@@ -4273,6 +4336,22 @@ html[data-darkmode="true"] .mf-cg-tooltip {
 	.mf-temp-grid {
 		gap: 8px;
 	}
+	.mf-hw-pon {
+		grid-template-columns: 30px minmax(0, 1fr);
+		gap: 6px;
+		padding-top: 9px;
+		margin-top: 9px;
+	}
+	.mf-pon-grid {
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+		gap: 6px;
+	}
+	.mf-pon-cell {
+		padding: 6px 7px;
+	}
+	.mf-pon-v {
+		font-size: 12px;
+	}
 	.mf-features-row {
 		gap: 6px;
 	}
@@ -4337,6 +4416,9 @@ html[data-darkmode="true"] .mf-cg-tooltip {
 	.mf-temp-grid {
 		grid-template-columns: minmax(0, 1fr);
 		gap: 8px;
+	}
+	.mf-pon-grid {
+		grid-template-columns: minmax(0, 1fr);
 	}
 	.mf-features-row {
 		grid-template-columns: minmax(0, 1fr);
