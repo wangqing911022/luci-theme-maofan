@@ -1,11 +1,12 @@
 {
-  "version": "1.3.4",
-  "date": "2026-12-14",
+  "version": "1.3.5",
+  "date": "2026-12-15",
   "notes": [
-    "修复暗色模式下开关（启用/未启用）打开后仍显示灰色的问题：暗色态 checked 规则现在优先于未选中灰底",
-    "启用状态开关统一绿色高亮，未启用保持灰色",
-    "版本号与版本源同步到 1.3.4"
+    "采集性能优化：collector 复用 conntrack 扫描结果写入紧凑缓存，snapshot 不再重复扫描 /proc/net/nf_conntrack",
+    "采集性能优化：nlbw 统计结果缓存 330 秒，dashboard 刷新不再每次启动 nlbw -c json",
+    "采集性能优化：conntrack 解析去掉每行 split 分配，并下调高连接数时的轮询频率",
+    "版本号与版本源同步到 1.3.5"
   ],
-  "release_url": "https://github.com/wangqing911022/luci-theme-maofan/releases/tag/v1.3.4",
+  "release_url": "https://github.com/wangqing911022/luci-theme-maofan/releases/tag/v1.3.5",
   "install_cmd": "sh -c \"$(curl -fsSL https://ghfast.top/https://raw.githubusercontent.com/wangqing911022/luci-theme-maofan/main/install.sh || wget -qO- https://ghfast.top/https://raw.githubusercontent.com/wangqing911022/luci-theme-maofan/main/install.sh)\""
 }
