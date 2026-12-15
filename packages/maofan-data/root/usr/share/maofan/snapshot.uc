@@ -512,28 +512,35 @@ function collect_features() {
 }
 let features = collect_features();
 
-// Fast per-IP active connection counter (avoid per-line IPv6 canonicalization on low-spec routers)
-// + HW_OFFLOAD detection. /proc/net/nf_conntrack already emits lowercase expanded IPv6; we keep
-// raw IP strings as keys here and check both raw and canonical keys for each known LAN client.
+// Per-IP active connection counts + HW_OFFLOAD detection. The collector already walks conntrack
+// and writes a compact cache; reuse it to avoid a second full /proc/net/nf_conntrack scan on
+// every snapshot. Fall back to scanning only when the cache is missing or stale.
 let conn_by_ip = {};
 let has_hw_offload_flows = false;
-let ct_file = fs.open('/proc/net/nf_conntrack', 'r');
-if (ct_file) {
-	let line;
-	while ((line = ct_file.read('line')) != null && length(line)) {
-		if (!has_hw_offload_flows && index(line, '[HW_OFFLOAD]') >= 0)
-			has_hw_offload_flows = true;
-		let m = match(line, /\bsrc=([0-9a-fA-F:.]+)\s+dst=([0-9a-fA-F:.]+)/);
-		if (!m)
-			continue;
-		let k1 = m[1];
-		let k2 = m[2];
-		if (length(k1))
-			conn_by_ip[k1] = (conn_by_ip[k1] ?? 0) + 1;
-		if (length(k2) && k2 != k1)
-			conn_by_ip[k2] = (conn_by_ip[k2] ?? 0) + 1;
+let ct_counts_cache = parse(fs.readfile('/tmp/maofan-ct-counts.json'));
+let ct_counts_age = ct_counts_cache ? (now - (ct_counts_cache.ts ?? 0)) : -1;
+if (type(ct_counts_cache?.by_ip) == 'object' && ct_counts_age >= 0 && ct_counts_age <= 60) {
+	conn_by_ip = ct_counts_cache.by_ip;
+	has_hw_offload_flows = !!ct_counts_cache.hw_offload;
+} else {
+	let ct_file = fs.open('/proc/net/nf_conntrack', 'r');
+	if (ct_file) {
+		let line;
+		while ((line = ct_file.read('line')) != null && length(line)) {
+			if (!has_hw_offload_flows && index(line, '[HW_OFFLOAD]') >= 0)
+				has_hw_offload_flows = true;
+			let m = match(line, /\bsrc=([0-9a-fA-F:.]+)\s+dst=([0-9a-fA-F:.]+)/);
+			if (!m)
+				continue;
+			let k1 = m[1];
+			let k2 = m[2];
+			if (length(k1))
+				conn_by_ip[k1] = (conn_by_ip[k1] ?? 0) + 1;
+			if (length(k2) && k2 != k1)
+				conn_by_ip[k2] = (conn_by_ip[k2] ?? 0) + 1;
+		}
+		ct_file.close();
 	}
-	ct_file.close();
 }
 if (features?.offload)
 	features.offload.hw_flows = has_hw_offload_flows;
@@ -632,20 +639,30 @@ for (let mac, client in online_map) {
 	});
 }
 
-let usage = parse(command('/usr/libexec/maofan-run accounting 2>/dev/null'));
 let totals = {};
-if (type(usage?.columns) == 'array') {
-	let cols = {};
-	for (let i, k in usage.columns)
-		cols[k] = +i;
-	for (let row in usage.data ?? []) {
-		let mac = lc(row[cols.mac] ?? '');
-		if (!mac || mac == '00:00:00:00:00:00')
-			continue;
-		if (!totals[mac])
-			totals[mac] = { rx: 0, tx: 0 };
-		totals[mac].rx += +row[cols.rx_bytes] || 0;
-		totals[mac].tx += +row[cols.tx_bytes] || 0;
+let accounting_available = false;
+let acct_cache = parse(fs.readfile('/tmp/maofan-accounting.json'));
+let acct_age = acct_cache ? (now - (acct_cache.ts ?? 0)) : -1;
+if (type(acct_cache) == 'object' && acct_age >= 0 && acct_age <= 330) {
+	accounting_available = !!acct_cache.available;
+	if (accounting_available && type(acct_cache.totals) == 'object')
+		totals = acct_cache.totals;
+} else {
+	let usage = parse(command('/usr/libexec/maofan-run accounting 2>/dev/null'));
+	if (type(usage?.columns) == 'array') {
+		accounting_available = true;
+		let cols = {};
+		for (let i, k in usage.columns)
+			cols[k] = +i;
+		for (let row in usage.data ?? []) {
+			let mac = lc(row[cols.mac] ?? '');
+			if (!mac || mac == '00:00:00:00:00:00')
+				continue;
+			if (!totals[mac])
+				totals[mac] = { rx: 0, tx: 0 };
+			totals[mac].rx += +row[cols.rx_bytes] || 0;
+			totals[mac].tx += +row[cols.tx_bytes] || 0;
+		}
 	}
 }
 
@@ -1197,7 +1214,6 @@ if (cache_valid && type(cache.devices) == 'object') {
 	}
 }
 
-let accounting_available = usage != null;
 let accounting_source = accounting_available ? 'nlbwmon' : 'none';
 if (!accounting_available && (
 	(cache_valid && cache.accounting_source == 'conntrack') ||
