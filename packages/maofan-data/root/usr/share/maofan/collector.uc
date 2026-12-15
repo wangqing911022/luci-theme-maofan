@@ -30,6 +30,8 @@ const WALLPAPER_PATH = '/tmp/maofan-wallpapers.json';
 const WALLPAPER_LOCK = '/tmp/maofan-wallpapers.lock';
 const WALLPAPER_REFRESH_INTERVAL = 21600; // 6 hours
 const WALLPAPER_RETRY_STEPS = [20, 60, 180, 900]; // Progressive boot/failure backoff (#29)
+const CT_COUNTS_PATH = '/tmp/maofan-ct-counts.json';
+const ACCT_CACHE_PATH = '/tmp/maofan-accounting.json';
 
 let running = true;
 signal('SIGTERM', () => { running = false; });
@@ -151,18 +153,29 @@ function run_command(cmd) {
 	return out;
 }
 
+function write_acct_cache(available, totals) {
+	try {
+		fs.writefile(ACCT_CACHE_PATH, sprintf('%J', { ts: time(), available: available, totals: totals }));
+	} catch (e) {}
+}
+
 function read_nlbw_totals() {
 	let raw = run_command('/usr/libexec/maofan-run accounting 2>/dev/null');
-	if (!raw || !length(raw))
+	if (!raw || !length(raw)) {
+		write_acct_cache(false, null);
 		return null;
+	}
 	let usage = null;
 	try {
 		usage = json(raw);
 	} catch (e) {
+		write_acct_cache(false, null);
 		return null;
 	}
-	if (type(usage?.columns) != 'array')
+	if (type(usage?.columns) != 'array') {
+		write_acct_cache(false, null);
 		return null;
+	}
 	let cols = {};
 	for (let i, k in usage.columns)
 		cols[k] = +i;
@@ -176,7 +189,22 @@ function read_nlbw_totals() {
 		totals[mac].rx += +row[cols.rx_bytes] || 0;
 		totals[mac].tx += +row[cols.tx_bytes] || 0;
 	}
+	write_acct_cache(true, totals);
 	return totals;
+}
+
+// Pull a " name=value" token out of a conntrack line and return [value, remaining].
+// Avoids split(/\s+/) + per-token array allocations on every conntrack entry.
+function take_field(s, name) {
+	let pat = ' ' + name + '=';
+	let i = index(s, pat);
+	if (i < 0)
+		return null;
+	let start = i + length(pat);
+	let end = index(s, ' ', start);
+	if (end < 0)
+		end = length(s);
+	return [substr(s, start, end - start), substr(s, end)];
 }
 
 function load_existing(now, wan_info) {
@@ -229,7 +257,7 @@ let gateway_latency_ip = null;
 // Built-in conntrack per-device live rate + fallback accounting
 // Live rates update every 3s (6s/9s under high conntrack load) even when nlbwmon is active,
 // eliminating nlbwmon's 30s refresh lag while keeping nlbwmon for accurate daily/monthly totals.
-const CT_LIVE_INTERVAL = 3;
+const CT_LIVE_INTERVAL = 5;
 const CT_DEVICE_INTERVAL = 12;
 let accounting_source = 'none';
 let nlbw_probe_done = false;
@@ -578,6 +606,8 @@ function poll_conntrack_accounting(mono, now) {
 	let is_warmup = !ct_live_initialized;
 	let has_any_bytes = false;
 	let step_deltas = {};
+	let conn_counts = {};
+	let hw_offload = false;
 	let ct_canon_cache = {};
 	let ct_canon = (ip) => {
 		if (!ip)
@@ -596,40 +626,62 @@ function poll_conntrack_accounting(mono, now) {
 		let tline = trim(line);
 		if (!length(tline))
 			continue;
-		let parts = split(tline, /\s+/);
-		let plen = length(parts);
-		if (plen < 12)
+		if (!hw_offload && index(tline, '[HW_OFFLOAD]') >= 0)
+			hw_offload = true;
+
+		let hm = match(substr(tline, 0, 48), /^[^ ]+ +[^ ]+ +([^ ]+)/);
+		let proto = hm ? hm[1] : '';
+
+		let rest = tline;
+		let r = take_field(rest, 'src');
+		if (!r)
 			continue;
-		let proto = parts[2];
-		let s1 = null, d1 = null, sp1 = '', dp1 = '', b1 = null;
-		let s2 = null, d2 = null, b2 = null;
-		for (let i = 4; i < plen; i++) {
-			let tok = parts[i];
-			let p4 = substr(tok, 0, 4);
-			if (p4 == 'src=') {
-				if (s1 == null) s1 = substr(tok, 4);
-				else if (s2 == null) s2 = substr(tok, 4);
-			} else if (p4 == 'dst=') {
-				if (d1 == null) d1 = substr(tok, 4);
-				else if (d2 == null) d2 = substr(tok, 4);
-			} else {
-				let p6 = substr(tok, 0, 6);
-				if (p6 == 'sport=') {
-					if (!length(sp1)) sp1 = substr(tok, 6);
-				} else if (p6 == 'dport=') {
-					if (!length(dp1)) dp1 = substr(tok, 6);
-				} else if (p6 == 'bytes=') {
-					if (b1 == null) b1 = +substr(tok, 6);
-					else if (b2 == null) { b2 = +substr(tok, 6); break; }
-				}
-			}
-		}
-		if (b1 == null || b2 == null || !s1 || !d1)
+		let s1 = r[0];
+		rest = r[1];
+		r = take_field(rest, 'dst');
+		if (!r)
 			continue;
-		has_any_bytes = true;
+		let d1 = r[0];
+		rest = r[1];
+		r = take_field(rest, 'sport');
+		let sp1 = r ? r[0] : '';
+		if (r)
+			rest = r[1];
+		r = take_field(rest, 'dport');
+		let dp1 = r ? r[0] : '';
+		if (r)
+			rest = r[1];
 
 		let s1k = ct_canon(s1);
 		let d1k = ct_canon(d1);
+		if (lan_ip_to_mac[s1k])
+			conn_counts[s1k] = (conn_counts[s1k] ?? 0) + 1;
+		if (d1k != s1k && lan_ip_to_mac[d1k])
+			conn_counts[d1k] = (conn_counts[d1k] ?? 0) + 1;
+
+		r = take_field(rest, 'bytes');
+		if (!r)
+			continue;
+		let b1 = +r[0];
+		rest = r[1];
+		r = take_field(rest, 'src');
+		if (!r)
+			continue;
+		let s2 = r[0];
+		rest = r[1];
+		r = take_field(rest, 'dst');
+		if (!r)
+			continue;
+		let d2 = r[0];
+		rest = r[1];
+		r = take_field(rest, 'bytes');
+		if (!r)
+			continue;
+		let b2 = +r[0];
+		if (!s1 || !d1)
+			continue;
+		has_any_bytes = true;
+
 		let s2k = s2 ? ct_canon(s2) : null;
 		let m1 = lan_ip_to_mac[s1k];
 		let m2 = lan_ip_to_mac[d1k];
@@ -679,6 +731,9 @@ function poll_conntrack_accounting(mono, now) {
 		step_deltas[mac][1] += dtx;
 	}
 	ct_file.close();
+	try {
+		fs.writefile(CT_COUNTS_PATH, sprintf('%J', { ts: now, by_ip: conn_counts, hw_offload: hw_offload }));
+	} catch (e) {}
 	prune_conntrack_flows(ct_flow_baselines, mono);
 	let acct_now = trim(fs.readfile('/proc/sys/net/netfilter/nf_conntrack_acct') ?? '');
 	let ok = has_any_bytes || acct_now == '1';
@@ -995,11 +1050,11 @@ while (running) {
 		}
 	}
 
-	// Dual-track live per-device rates: sample /proc/net/nf_conntrack every 3s (6s/9s under high load)
-	// even when nlbwmon is active, so client speeds respond in real time alongside WAN speed.
+	// Dual-track live per-device rates, adapted to conntrack table size to keep CPU low.
+	// WAN total rates still update every loop via cheap sysfs counters.
 	if (mono != null) {
 		let ct_cnt = read_num('/proc/sys/net/netfilter/nf_conntrack_count') ?? 0;
-		let ct_gap = ct_cnt > 6000 ? 9 : (ct_cnt > 3500 ? 6 : CT_LIVE_INTERVAL);
+		let ct_gap = ct_cnt > 6000 ? 20 : (ct_cnt > 3000 ? 12 : (ct_cnt > 1000 ? 8 : CT_LIVE_INTERVAL));
 		ct_live_interval = ct_gap;
 		if ((mono - ct_last_poll_mono) >= ct_gap) {
 			if (!length(keys(lan_ip_to_mac)))
