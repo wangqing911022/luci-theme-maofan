@@ -873,7 +873,7 @@ function mount(root, api) {
 
 	var css = document.createElement('link');
 	css.rel = 'stylesheet';
-	css.href = (typeof L !== 'undefined' ? L.resource() : '/resources') + '/maofan/dashboard.css?v=' + VERSION + '-18';
+	css.href = (typeof L !== 'undefined' ? L.resource() : '/resources') + '/maofan/dashboard.css?v=' + VERSION + '-1';
 	document.head.appendChild(css);
 	root.classList.add('mf-dashboard');
 
@@ -1051,7 +1051,7 @@ function mount(root, api) {
 
 		var verBadge = el('span', 'mf-badge-sm ok', '');
 		var dateEl = el('span', 'mf-note', '');
-		var notesList = el('ul', 'mf-upd-notes');
+		var notesList = el('ol', 'mf-upd-notes');
 
 		// Web online upgrade controls & live progress panel
 		var mirrorCheck = document.createElement('input');
@@ -1060,7 +1060,7 @@ function mount(root, api) {
 		mirrorCheck.checked = true;
 		var mirrorRow = add(el('label', 'mf-set-check-row mf-upg-mirror'), [
 			mirrorCheck,
-			el('span', '', '使用国内加速镜像（ghfast.top，失败自动切换直连）')
+			el('span', '', '使用官网 CDN 国内加速（mao.fan，失败自动切换直连）')
 		]);
 
 		var upgStageEl = el('span', 'mf-upg-stage', '');
@@ -2118,13 +2118,17 @@ function mount(root, api) {
 			row: add(el('div', 'mf-row mf-row-ipv6'), [el('span', 'mf-row-label', 'IPv6'), ipv6ValEl]),
 			valEl: ipv6ValEl
 		};
+		var ponValEl = el('div', 'mf-pon-val');
+		var ponRowEl = add(el('div', 'mf-row mf-row-pon'), [el('span', 'mf-row-label', '光路状态'), ponValEl]);
+		ponRowEl.style.display = 'none';
 		var internetRows = add(el('div', 'mf-internet-rows'), [
 			wanIpRow.row,
 			pubIpRow.row,
 			gwRow.row,
 			gwLatRow,
 			dnsRow.row,
-			ipv6Row.row
+			ipv6Row.row,
+			ponRowEl
 		]);
 
 		add(internetCard, [
@@ -2446,6 +2450,8 @@ function mount(root, api) {
 			gwLatPill: gwLatPill,
 			dnsEl: dnsRow.valEl,
 			ipv6El: ipv6Row.valEl,
+			ponRowEl: ponRowEl,
+			ponValEl: ponValEl,
 			devicesCard: devicesCard,
 			tabOnlineBtn: tabOnlineBtn,
 			tabOfflineBtn: tabOfflineBtn,
@@ -2694,13 +2700,14 @@ function mount(root, api) {
 		var duplexText = p.duplex === 'full' ? '全双工' : (p.duplex === 'half' ? '半双工' : '');
 		var speedText = isUsb
 			? (up ? (p.usb_gen || '已连接') : '未连接')
-			: formatPortSpeed(p.speed, up);
+			: (!(p.speed > 0) && p.speed_text ? (up ? p.speed_text : '未连接') : formatPortSpeed(p.speed, up));
 		if (isUsb) {
 			item.title = label + ' · ' + (up ? ('已连接 · ' + (p.product || 'USB 设备')) : '未插入设备');
 		} else {
 			item.title = label + ' (' + p.name + ') · ' + (up ? '已连接' : '未连接') +
-				(p.speed > 0 ? (' · ' + p.speed + ' Mbps') : '') +
-				(duplexText ? (' · ' + duplexText) : '');
+				(p.speed > 0 ? (' · ' + p.speed + ' Mbps') : (p.speed_text ? (' · ' + p.speed_text) : '')) +
+				(duplexText ? (' · ' + duplexText) : '') +
+				(p.pon_rx != null ? (' · 收光 ' + p.pon_rx.toFixed(1) + ' dBm') : '');
 		}
 		add(item, [
 			iconBox,
@@ -3046,9 +3053,17 @@ function mount(root, api) {
 			setText(ui.gwLatPill, latText);
 			ui.gwLatPill.title = '路由器到默认网关 ' + activeWan.gateway + ' 的 ICMP 往返延迟';
 		} else {
+			var gwMiss = activeWan && activeWan.gateway_latency_miss;
 			ui.gwLatPill.className = 'mf-badge-sm muted mf-gw-lat-pill';
-			setText(ui.gwLatPill, wanUp ? '检测中' : '—');
-			ui.gwLatPill.title = '等待首次网关延迟探测';
+			if (!wanUp)
+				setText(ui.gwLatPill, '—');
+			else if (gwMiss != null && gwMiss >= 3)
+				setText(ui.gwLatPill, '不可用');
+			else
+				setText(ui.gwLatPill, '检测中');
+			ui.gwLatPill.title = (gwMiss != null && gwMiss >= 3)
+				? '网关未响应 ICMP（可能被上游禁用）'
+				: '等待首次网关延迟探测';
 		}
 		var dnsList = ((activeWan && activeWan.dns) || []).slice(0, 2);
 		var dnsKey = dnsList.join(',');
@@ -3107,6 +3122,37 @@ function mount(root, api) {
 			} else {
 				ui.ipv6El.replaceChildren(el('span', 'mf-row-val is-muted', '未获取地址'));
 			}
+		}
+
+		if (s.pon && s.pon.device) {
+			var pon = s.pon;
+			var ponStateCls = pon.registered ? 'ok' : (pon.optical_signal ? 'warn' : 'danger');
+			var ponNodes = [el('span', 'mf-badge-sm ' + ponStateCls, pon.state_label || (pon.registered ? '已注册' : '未注册'))];
+			var rxOk = typeof pon.rx_power === 'number';
+			var txOk = typeof pon.tx_power === 'number';
+			if (rxOk || txOk) {
+				var pParts = [];
+				if (rxOk) pParts.push('收 ' + (pon.rx_power > 0 ? '+' : '') + pon.rx_power.toFixed(1));
+				if (txOk) pParts.push('发 ' + (pon.tx_power > 0 ? '+' : '') + pon.tx_power.toFixed(1));
+				var pCls = 'mf-pon-power';
+				if (rxOk && (pon.rx_power < -27 || pon.rx_power > -6)) pCls += ' is-danger';
+				else if (rxOk && (pon.rx_power < -24 || pon.rx_power > -8)) pCls += ' is-warn';
+				ponNodes.push(el('span', pCls, pParts.join(' / ') + ' dBm'));
+			}
+			ui.ponValEl.replaceChildren.apply(ui.ponValEl, ponNodes);
+			var ponTips = [];
+			if (pon.mode_label) ponTips.push('制式: ' + pon.mode_label);
+			if (rxOk) ponTips.push('收光功率: ' + pon.rx_power.toFixed(2) + ' dBm');
+			if (txOk) ponTips.push('发光功率: ' + pon.tx_power.toFixed(2) + ' dBm');
+			if (typeof pon.temperature === 'number') ponTips.push('模块温度: ' + pon.temperature.toFixed(1) + '℃');
+			if (typeof pon.voltage === 'number') ponTips.push('供电电压: ' + pon.voltage.toFixed(2) + ' V');
+			if (typeof pon.tx_bias === 'number') ponTips.push('偏置电流: ' + pon.tx_bias.toFixed(1) + ' mA');
+			if (pon.llid != null) ponTips.push('LLID: ' + pon.llid);
+			if (pon.bridge) ponTips.push('桥接: ' + pon.bridge);
+			ui.ponRowEl.title = ponTips.join(' · ');
+			ui.ponRowEl.style.display = '';
+		} else {
+			ui.ponRowEl.style.display = 'none';
 		}
 
 		var status = core.ipStatus(activeWan, activeNat, s.time);
@@ -3321,6 +3367,8 @@ function mount(root, api) {
 				return d.band + ': ' + d.temp + '℃';
 			}).join(' · ');
 			tempNodes.push(makeTempGauge('Wi-Fi', 'Wi-Fi 射频', temps.wifi, (wTip ? (wTip + ' · ') : '') + '无线射频芯片温度'));
+		} else if (temps.pon != null) {
+			tempNodes.push(makeTempGauge('光模块', '光模块温度', temps.pon, 'PON 光模块传感器温度（健康区间 < 65℃）'));
 		}
 		if (!tempNodes.length)
 			tempNodes.push(el('span', 'mf-note', '此设备未提供温度'));
@@ -3388,7 +3436,7 @@ function mount(root, api) {
 		}
 		var off = feat.offload || {};
 		var offLabelMap = { hw: '硬件加速', sfe: 'SFE 加速', sw: '软件卸载' };
-		var offText = off.enabled ? (offLabelMap[off.mode] || off.label || '已开启') : '已关闭';
+		var offText = off.enabled ? (off.label || offLabelMap[off.mode] || '已开启') : '已关闭';
 		var offCls = !off.enabled ? 'is-off' : (off.mode === 'hw' ? 'is-on' : 'is-warn');
 		var cca = feat.congestion || {};
 		var ccaAlgoRaw = cca.algo ? String(cca.algo).toLowerCase() : '';
@@ -3397,11 +3445,15 @@ function mount(root, api) {
 		var ccaCls = cca.enabled ? 'is-on' : (ccaAlgoRaw === 'cubic' ? 'is-info' : 'is-off');
 		var fc = feat.fullcone || {};
 		var fcOn = !!fc.enabled;
+		var fcText = fcOn ? (fc.provider === 'flowcone' ? 'FlowCone' : '已开启') : '已关闭';
+		var fcTip = fcOn
+			? (fc.provider === 'flowcone' ? 'FlowCone eBPF 全锥形 NAT 已开启' : '全锥形 NAT 已开启')
+			: '全锥形 NAT 当前已关闭';
 
 		ui.featuresWrap.replaceChildren(
-			makeFeatTile('流量加速', offText, offCls, off.mode === 'hw' ? '已开启硬件流量加速（最佳性能）' : (off.enabled ? ('当前为' + (off.label || offText) + '（软件加速，未开启硬件加速）') : '未开启硬件加速、SFE 或软件流量卸载')),
+			makeFeatTile('流量加速', offText, offCls, off.mode === 'hw' ? ('已开启' + offText + '（最佳性能）') : (off.enabled ? ('当前为' + (off.label || offText) + '（软件加速，未开启硬件加速）') : '未开启硬件加速、SFE 或软件流量卸载')),
 			makeFeatTile('拥塞控制', ccaText, ccaCls, cca.enabled ? ('已启用 ' + ccaAlgo + ' TCP 拥塞控制算法') : (ccaAlgoRaw ? ('当前使用内核默认算法 ' + ccaAlgo + '，未开启 BBR') : '未检测到 TCP 拥塞控制算法')),
-			makeFeatTile('FullCone NAT', fcOn ? '已开启' : '已关闭', fcOn ? 'is-on' : 'is-off', fcOn ? '全锥形 NAT 已开启' : '全锥形 NAT 当前已关闭')
+			makeFeatTile('FullCone NAT', fcText, fcOn ? 'is-on' : 'is-off', fcTip)
 		);
 		ui.featuresWrap.style.display = '';
 
@@ -3454,9 +3506,9 @@ function mount(root, api) {
 			}
 		} finally {
 			busy = false;
-			// #39: keep 3s refresh on fast routers, gently adapt on slower CPUs
+			// #39/#52: responsive on fast routers, gently adapt on slower CPUs
 			var elapsed = Math.max(0, Date.now() - t0);
-			var nextMs = Math.max(3000, Math.min(10000, Math.round(elapsed * 2.5)));
+			var nextMs = Math.max(4000, Math.min(12000, Math.round(elapsed * 2.5)));
 			schedule(myEpoch !== settingsEpoch ? 80 : nextMs);
 		}
 	}

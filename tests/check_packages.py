@@ -1,6 +1,9 @@
 from pathlib import Path
 import tarfile
 import json
+import re
+
+UC_IMPORT_RE = re.compile(r'''from\s+['"](\./[^'"]+\.uc)['"]''')
 
 root = Path(__file__).resolve().parents[1]
 for pkg in sorted((root / 'dist').glob('*.ipk')):
@@ -14,6 +17,12 @@ for pkg in sorted((root / 'dist').glob('*.ipk')):
 				assert all(str(parent) in members for parent in Path(name).parents if str(parent) != '.'), (pkg, name)
 				if name.endswith('.json'):
 					json.loads(d.extractfile(m).read())
+				if name.endswith('.uc'):
+					src = d.extractfile(m).read().decode('utf-8', errors='replace')
+					base_dir = Path(name).parent
+					for rel in UC_IMPORT_RE.findall(src):
+						dep = str(base_dir / rel[2:])
+						assert dep in members, f'{pkg.name}: {name} imports missing local module {dep}'
 				if (
 					'libexec/rpcd/' in name
 					or name.endswith('maofan-run')

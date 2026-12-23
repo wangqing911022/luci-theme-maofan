@@ -33,10 +33,10 @@
 
 在路由器 SSH 中直接执行**一行命令**即可自动检测最新版、校验 SHA256、补齐缺失依赖、安装三件套并启用 MaoFan 主题（已安装旧版时自动无痛升级，**保留原有配置**）：
 
-### 方式一：国内加速一行安装（推荐国内直连环境）
+### 方式一：国内镜像加速一行安装（推荐国内直连环境）
 
 ```sh
-sh -c "$(curl -fsSL https://ghfast.top/https://raw.githubusercontent.com/wangqing911022/luci-theme-maofan/main/install.sh || wget -qO- https://ghfast.top/https://raw.githubusercontent.com/wangqing911022/luci-theme-maofan/main/install.sh)"
+sh -c "$(curl -fsSL https://gh-proxy.com/https://raw.githubusercontent.com/wangqing911022/luci-theme-maofan/main/install.sh || wget -qO- https://gh-proxy.com/https://raw.githubusercontent.com/wangqing911022/luci-theme-maofan/main/install.sh)"
 ```
 
 ### 方式二：GitHub 官方直连一行安装
@@ -55,7 +55,7 @@ curl -fsSL https://raw.githubusercontent.com/wangqing911022/luci-theme-maofan/ma
 curl -fsSL https://raw.githubusercontent.com/wangqing911022/luci-theme-maofan/main/install.sh | sh -s -- --version 1.3.5
 
 # 指定自定义 GitHub 镜像前缀
-MIRROR="https://ghfast.top/" sh -c "$(curl -fsSL https://ghfast.top/https://raw.githubusercontent.com/wangqing911022/luci-theme-maofan/main/install.sh)"
+MIRROR="https://your-mirror.example.com/" sh -c "$(curl -fsSL https://raw.githubusercontent.com/wangqing911022/luci-theme-maofan/main/install.sh)"
 
 # 一键安全卸载（自动切回 Argon / Bootstrap，不改动任何网络配置）
 curl -fsSL https://raw.githubusercontent.com/wangqing911022/luci-theme-maofan/main/install.sh | sh -s -- --uninstall

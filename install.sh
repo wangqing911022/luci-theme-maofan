@@ -36,7 +36,7 @@ MaoFan（猫点饭）OpenWrt 主题与仪表盘一键安装脚本
 
 选项:
   --version <版本>   安装指定版本（例如 1.1.0，默认自动检测最新版）
-  --mirror <前缀>    指定 GitHub 下载镜像前缀（例如 https://ghfast.top/）
+  --mirror <前缀>    指定自定义 GitHub 下载镜像前缀（默认依次尝试 gh-proxy 镜像与 GitHub 直连）
   --no-enable        仅安装/升级，不自动切换当前 LuCI 主题
   --uninstall        卸载 MaoFan 三件套并恢复默认主题（不改动网络配置）
   -h, --help         显示帮助信息
@@ -91,10 +91,10 @@ fi
 fetch_to_file() {
 	url="$1"
 	dest="$2"
-	timeout="${3:-20}"
+	timeout="${3:-15}"
 	case "$FETCH_TOOL" in
 		curl)
-			curl -fsSL --connect-timeout 8 --max-time "$timeout" -o "$dest" "$url" >/dev/null 2>&1
+			curl -fsSL --connect-timeout 5 --max-time "$timeout" -o "$dest" "$url" >/dev/null 2>&1
 			;;
 		uclient-fetch)
 			uclient-fetch -q -T "$timeout" -O "$dest" "$url" >/dev/null 2>&1
@@ -240,22 +240,59 @@ log "准备安装 MaoFan ${PKG_VER}（包管理器：${PKG_MGR}，下载工具�
 
 TMP_DIR="$(mktemp -d /tmp/maofan-install.XXXXXX)"
 BASE_URL="https://github.com/${REPO}/releases/download/${TAG_VER}"
+CDN_BASE="https://mao.fan/openwrt/theme/releases/${TAG_VER}"
+PREFERRED_CHANNEL=""
+
+channel_url() {
+	ch="$1"
+	fname="$2"
+	case "$ch" in
+		custom)
+			m_prefix="$(printf '%s' "$CUSTOM_MIRROR" | sed 's:/*$::')"
+			printf '%s/%s/%s' "$m_prefix" "$BASE_URL" "$fname"
+			;;
+		maofan)  printf '%s/%s' "$CDN_BASE" "$fname" ;;
+		ghproxy) printf 'https://gh-proxy.com/%s/%s' "$BASE_URL" "$fname" ;;
+		direct)  printf '%s/%s' "$BASE_URL" "$fname" ;;
+		*)       return 1 ;;
+	esac
+}
+
+channel_label() {
+	case "$1" in
+		custom)  printf '%s' "$CUSTOM_MIRROR" ;;
+		maofan)  printf 'mao.fan CDN' ;;
+		ghproxy) printf 'gh-proxy.com 镜像' ;;
+		direct)  printf 'GitHub 官方直连' ;;
+		*)       printf '%s' "$1" ;;
+	esac
+}
 
 download_asset() {
 	fname="$1"
 	dest="$TMP_DIR/$fname"
-	raw_url="${BASE_URL}/${fname}"
-
 	if [ -n "$CUSTOM_MIRROR" ]; then
-		m_prefix="$(printf '%s' "$CUSTOM_MIRROR" | sed 's:/*$::')"
-		if fetch_to_file "${m_prefix}/${raw_url}" "$dest" 25; then
-			return 0
-		fi
+		base_order="custom ghproxy direct"
+	else
+		base_order="ghproxy direct"
 	fi
-
-	# 优先直连 GitHub，失败自动切换国内加速镜像
-	for prefix in "" "https://ghfast.top/" "https://gh-proxy.com/"; do
-		if fetch_to_file "${prefix}${raw_url}" "$dest" 25; then
+	order="$base_order"
+	if [ -n "$PREFERRED_CHANNEL" ]; then
+		order="$PREFERRED_CHANNEL $base_order"
+	fi
+	tried=""
+	for ch in $order; do
+		case " $tried " in
+			*" $ch "*) continue ;;
+		esac
+		tried="$tried $ch"
+		try_url="$(channel_url "$ch" "$fname")" || continue
+		rm -f "$dest"
+		if fetch_to_file "$try_url" "$dest" 15 && [ -s "$dest" ]; then
+			if [ "$PREFERRED_CHANNEL" != "$ch" ]; then
+				PREFERRED_CHANNEL="$ch"
+				log "已连通下载源：$(channel_label "$ch")"
+			fi
 			return 0
 		fi
 	done
@@ -297,7 +334,7 @@ fi
 
 for f in "$PKG1" "$PKG2" "$PKG3"; do
 	log "正在下载 ${f}..."
-	download_asset "$f" || die "下载 ${f} 失败，请检查网络或尝试设置 MIRROR=https://ghfast.top/"
+	download_asset "$f" || die "下载 ${f} 失败，请检查网络或尝试设置自定义 MIRROR 前缀"
 done
 
 STUN_DOWNLOADED=0

@@ -8,5 +8,5 @@
     "版本号与版本源同步到 1.3.5"
   ],
   "release_url": "https://github.com/wangqing911022/luci-theme-maofan/releases/tag/v1.3.5",
-  "install_cmd": "sh -c \"$(curl -fsSL https://ghfast.top/https://raw.githubusercontent.com/wangqing911022/luci-theme-maofan/main/install.sh || wget -qO- https://ghfast.top/https://raw.githubusercontent.com/wangqing911022/luci-theme-maofan/main/install.sh)\""
+  "install_cmd": "sh -c \"$(curl -fsSL https://raw.githubusercontent.com/wangqing911022/luci-theme-maofan/main/install.sh || wget -qO- https://raw.githubusercontent.com/wangqing911022/luci-theme-maofan/main/install.sh)\""
 }
