@@ -52,7 +52,7 @@ sh -c "$(curl -fsSL https://raw.githubusercontent.com/wangqing911022/luci-theme-
 curl -fsSL https://raw.githubusercontent.com/wangqing911022/luci-theme-maofan/main/install.sh | sh -s -- --no-enable
 
 # 安装指定版本
-curl -fsSL https://raw.githubusercontent.com/wangqing911022/luci-theme-maofan/main/install.sh | sh -s -- --version 1.3.5
+curl -fsSL https://raw.githubusercontent.com/wangqing911022/luci-theme-maofan/main/install.sh | sh -s -- --version 1.3.6
 
 # 指定自定义 GitHub 镜像前缀
 MIRROR="https://your-mirror.example.com/" sh -c "$(curl -fsSL https://raw.githubusercontent.com/wangqing911022/luci-theme-maofan/main/install.sh)"
